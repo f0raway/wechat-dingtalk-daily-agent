@@ -1,0 +1,117 @@
+# 自动写钉钉日报配置模板
+env_file: "secrets.env"
+
+wechat:
+  source_db_dir: "C:\\path\\to\\WeChat\\db_storage"
+  # Windows 离线解密输出目录；macOS 直读时可填原始加密 db_storage，并关闭下面两个解密/取钥开关。
+  decrypted_db_dir: "decrypted"
+  keys_file: "all_keys.json"
+  # auto: 按数据库文件头选择明文 SQLite 或 SQLCipher；也可明确填 plaintext / sqlcipher。
+  read_mode: "auto"
+  decrypt_before_read: true
+  refresh_keys_before_decrypt: true
+  wechat_process_name: "Weixin.exe"
+  include_sessions: []
+  exclude_sessions: []
+  include_session_keywords: []
+  exclude_session_keywords: []
+  include_groups: true
+  include_private: true
+  lookback_hours: 24
+  max_messages: 0
+
+schedule:
+  run_time: "17:29"
+  timezone: "Asia/Shanghai"
+  run_on_startup_if_due: false
+
+agent:
+  enabled: false
+  scan_time: "17:25"
+  review_time: "17:30"
+  scan_timeout_minutes: 5
+  candidate_lookback_hours: 24
+  task_lookback_days: 7
+  max_candidates: 40
+  max_messages_per_session: 60
+  unknown_session_message_limit: 5
+  familiar_sessions: []
+  use_ai_analysis: false
+  ledger_file: "runtime/agent/ledger.json"
+  progress_file: "runtime/agent/progress.json"
+  review_file: "runtime/agent/review.md"
+
+calendar:
+  provider: "chinesecalendar"
+  weekend_is_rest: true
+  workday_overrides: []
+  holiday_overrides: []
+  calendar_file: "runtime/workdays.yaml"
+  auto_fetch_cn_holidays: false
+  cn_holiday_api_url: "https://timor.tech/api/holiday/year/{year}"
+
+ai:
+  provider: "openai_compatible"
+  base_url: "https://api.openai.com/v1"
+  model: "gpt-4.1-mini"
+  api_key: ""
+  api_key_env: "OPENAI_API_KEY"
+  temperature: 0.4
+  timeout_seconds: 240
+
+review:
+  mode: "file"
+  send_command: null
+  poll_command: null
+  reminder_command: null
+  openclaw_state_dir: ""
+  openclaw_account_id: ""
+  openclaw_target_user_id: ""
+  openclaw_context_token: ""
+  openclaw_base_url: ""
+  openclaw_token: ""
+  openclaw_bot_agent: "DailyReporter/0.1"
+  review_request_file: "runtime/review_request.md"
+  review_reply_file: "runtime/review_reply.txt"
+  approve_words: ["确认", "同意", "可以", "发送", "approve", "ok"]
+  poll_interval_seconds: 10
+  timeout_minutes: 90
+  timeout_action: "keep_waiting"
+  reminder_interval_minutes: 30
+  max_reminders: 6
+
+dingtalk:
+  mode: "disabled"
+  send_command: null
+  dry_run: true
+  dws_path: "dws"
+  dws_template_name: "定时日报"
+  dws_template_id: ""
+  dws_report_field_name: ""
+  dws_field_values: {}
+  dws_to_user_ids: []
+  dws_to_chat: false
+  dws_dd_from: "daily-reporter"
+  dws_contents_dir: "runtime/dingtalk"
+  gui_app_name: "DingTalk"
+  gui_report_url: ""
+  gui_submit_button_names: ["提交", "提交日志", "提交日报"]
+  gui_operation_file: "runtime/dingtalk/gui-operations.json"
+  timeout_seconds: 120
+
+classification:
+  labels_file: "runtime/classification/session_labels.yaml"
+  auto_classify_before_run: true
+  classify_on_startup: true
+  background_interval_minutes: 60
+  include_categories: ["work_group", "work_private", "colleague", "customer", "unknown"]
+  exclude_categories: ["private_group", "friend", "family"]
+  min_confidence: 0.0
+
+runtime:
+  state_file: "runtime/state.json"
+  status_file: "runtime/status.json"
+  drafts_dir: "runtime/drafts"
+  logs_dir: "runtime/logs"
+  lock_file: "runtime/run.lock"
+  context_dir: "runtime/context"

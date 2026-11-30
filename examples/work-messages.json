@@ -1,0 +1,10 @@
+[
+  {
+    "session_id": "example-project",
+    "session_name": "示例项目群",
+    "is_group": true,
+    "sender": "示例成员",
+    "create_time": "2026-11-27T14:30:00+08:00",
+    "content": "完成测试环境的接口联调，记录了两个待复测的问题。"
+  }
+]

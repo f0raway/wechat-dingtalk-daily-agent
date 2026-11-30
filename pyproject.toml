@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wechat-dingtalk-daily-agent"
+version = "0.2.0"
+description = "Workday WeChat scanning Agent with reviewed DingTalk GUI/CLI submission."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "pycryptodome>=3.19,<4",
+    "pyyaml>=6.0,<7",
+    "requests>=2.31,<3",
+    "tzdata>=2024.1",
+    "chinesecalendar>=1.11,<2",
+    "zstandard>=0.23,<1",
+]
+
+[project.scripts]
+wechat-decrypt-core = "wechat_decrypt_core.cli:main"
+daily-reporter = "daily_reporter.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["wechat_decrypt_core*", "daily_reporter*"]

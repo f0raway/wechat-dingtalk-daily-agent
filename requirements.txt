@@ -1,0 +1,6 @@
+pycryptodome>=3.19,<4
+pyyaml>=6.0,<7
+requests>=2.31,<3
+tzdata>=2024.1
+chinesecalendar>=1.11,<2
+zstandard>=0.23,<1

@@ -1,0 +1,29 @@
+# 让 AI 了解你的个人情况，用于写出更像你的日报。
+name: "你的名字"
+role: "你的岗位"
+department: "你的部门"
+manager: ""
+work_style: "简洁、务实、偏结果导向"
+daily_report_style:
+  language: "中文"
+  tone: "专业、自然，不夸张"
+  format: |
+    今日工作：
+    1.
+    2.
+
+    明日计划：
+    1.
+    2.
+
+    风险/需协助：
+    无
+focus_projects: []
+responsibilities: []
+common_terms: []
+avoid_phrases:
+  - "深入推进"
+  - "赋能"
+privacy_rules:
+  - "不要暴露微信联系人原始ID"
+  - "不要包含与工作无关的私聊细节"
