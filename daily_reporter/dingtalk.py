@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import date, datetime
 from pathlib import Path
@@ -18,6 +19,8 @@ class DingTalkSender:
             return
         if self.config.dry_run:
             return
+        if not approved:
+            raise RuntimeError("Real DingTalk submission requires explicit approval of the exact draft")
         if self.config.mode == "macos_gui":
             from .dingtalk_gui import MacOSDingTalkGUI
 
@@ -28,7 +31,12 @@ class DingTalkSender:
             return
         if not self.config.send_command:
             raise RuntimeError("dingtalk.send_command is required when dry_run=false")
-        context = {"report": report, "report_file": report_file, "date": datetime.now().date().isoformat()}
+        context = {
+            "report": report,
+            "report_file": report_file,
+            "report_sha256": hashlib.sha256(report.encode("utf-8")).hexdigest(),
+            "date": datetime.now().date().isoformat(),
+        }
         result = run_command(self.config.send_command, context, timeout=self.config.timeout_seconds)
         if result.returncode != 0:
             raise RuntimeError(f"dingtalk send_command failed: {result.stderr.strip()}")

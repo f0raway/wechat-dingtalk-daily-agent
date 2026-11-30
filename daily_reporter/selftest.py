@@ -7,6 +7,7 @@ from pathlib import Path
 from threading import Thread
 
 from .config import AppConfig
+from .review import approval_text_for_current_request
 from .service import run_once
 
 
@@ -36,7 +37,8 @@ def run_self_test(config: AppConfig, profile_path: str = "profile.yaml") -> Path
             while not request_path.exists():
                 time.sleep(0.1)
             time.sleep(0.2)
-            Path(config.review.review_reply_file).write_text("确认", encoding="utf-8")
+            approval = approval_text_for_current_request(config.review.review_request_file)
+            Path(config.review.review_reply_file).write_text(approval, encoding="utf-8")
 
         thread = Thread(target=approve_later, daemon=True)
         thread.start()

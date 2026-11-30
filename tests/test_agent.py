@@ -25,7 +25,7 @@ from daily_reporter.classification import SessionLabel, save_labels
 from daily_reporter.config import AppConfig
 from daily_reporter.review import ReviewDecision
 from daily_reporter.service import should_run_now
-from daily_reporter.wechat_source import ChatCandidate, ChatMessage, discover_recent_sessions
+from daily_reporter.wechat_source import ChatCandidate, ChatMessage, discover_recent_sessions, read_session_messages
 
 
 TIMEZONE = ZoneInfo("Asia/Shanghai")
@@ -127,6 +127,8 @@ class AgentTests(unittest.TestCase):
             result = AgentScanner(config, {}).scan(NOW, NOW + timedelta(minutes=5))
             self.assertEqual(result.progress.status, "completed")
             self.assertEqual(result.progress.scanned, 3)
+            self.assertEqual(result.progress.covered_sessions[0], "客户项目群")
+            self.assertNotIn("客户第二版合同资料准备", {task.summary for task in result.tasks})
             contract = next(task for task in load_work_ledger(config.agent.ledger_file) if task.task_id == "task_contract")
             self.assertEqual(contract.summary, "客户确认了第二版，明早发合同")
             self.assertNotIn("task_contract", {task.task_id for task in result.tasks if task.summary.startswith("客户说要")})
@@ -137,6 +139,52 @@ class AgentTests(unittest.TestCase):
             packet = build_review_packet(draft, result)
             self.assertNotIn("家庭聚餐", draft)
             self.assertIn("家庭聚餐", packet)
+
+    def test_failed_session_is_not_reported_as_covered(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = _fixture(tmp)
+            real_reader = read_session_messages
+
+            def flaky_reader(wechat_config, session_id, **kwargs):
+                if session_id == "friend":
+                    raise RuntimeError("artificial read failure")
+                return real_reader(wechat_config, session_id, **kwargs)
+
+            with patch("daily_reporter.agent.read_session_messages", side_effect=flaky_reader):
+                result = AgentScanner(config, {}).scan(NOW, NOW + timedelta(minutes=5))
+            self.assertEqual(result.progress.scanned, 2)
+            self.assertTrue(result.progress.partial)
+            self.assertNotIn("朋友", result.progress.covered_sessions)
+            self.assertIn("朋友", result.progress.uncovered_sessions)
+
+    def test_excluded_private_session_never_reaches_external_ai(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = _fixture(tmp)
+            config.agent.use_ai_analysis = True
+            scanner = AgentScanner(config, {})
+            candidate = ChatCandidate("friend", "朋友", False, NOW, "客户聚餐")
+            message = ChatMessage("friend", "朋友", False, "sender", NOW, "客户说要家庭聚餐")
+
+            class FailIfCalled:
+                def analyze_session(self, *args):
+                    raise AssertionError("excluded private messages must not reach AI")
+
+            scanner.ai = FailIfCalled()
+            tasks, ambiguous = scanner._analyze(candidate, [message], [], ScanProgress(), 1000)
+            self.assertEqual(tasks, [])
+            self.assertEqual(len(ambiguous), 1)
+
+    def test_session_reader_applies_limit_to_latest_messages(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = _fixture(tmp)
+            messages = read_session_messages(
+                config.wechat,
+                "project@chatroom",
+                since=NOW - timedelta(days=7),
+                end=NOW,
+                limit=1,
+            )
+            self.assertEqual([item.content for item in messages], ["客户确认了第二版，明早发合同"])
 
     def test_deadline_produces_partial_coverage(self):
         with tempfile.TemporaryDirectory() as tmp:

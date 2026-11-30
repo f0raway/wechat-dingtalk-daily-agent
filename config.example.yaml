@@ -95,6 +95,10 @@ dingtalk:
   dws_contents_dir: "runtime/dingtalk"
   gui_app_name: "DingTalk"
   gui_report_url: ""
+  gui_window_title_contains: ""
+  gui_organization_name: ""
+  gui_template_name: ""
+  gui_editor_identifier: ""
   gui_submit_button_names: ["提交", "提交日志", "提交日报"]
   gui_operation_file: "runtime/dingtalk/gui-operations.json"
   timeout_seconds: 120

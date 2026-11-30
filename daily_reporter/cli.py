@@ -195,8 +195,10 @@ def cmd_wechat_db_check(args: argparse.Namespace) -> int:
 def cmd_approve(args: argparse.Namespace) -> int:
     config = load_config(args.config)
     from .commands import write_text
+    from .review import approval_text_for_current_request
 
-    path = write_text(config.review.review_reply_file, args.text)
+    approval = approval_text_for_current_request(config.review.review_request_file, args.text)
+    path = write_text(config.review.review_reply_file, approval)
     print(f"Review reply written: {path}")
     return 0
 
@@ -373,6 +375,14 @@ def cmd_agent_status(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_dingtalk_gui_inspect(args: argparse.Namespace) -> int:
+    config = load_config(args.config)
+    from .dingtalk_gui import MacOSDingTalkGUI
+
+    print(MacOSDingTalkGUI(config.dingtalk).inspect_form())
+    return 0
+
+
 def cmd_dingtalk_test(args: argparse.Namespace) -> int:
     config = load_config(args.config)
     report_path = Path(args.file) if args.file else _default_report_file(config.runtime.drafts_dir)
@@ -545,11 +555,15 @@ def build_parser() -> argparse.ArgumentParser:
     mac_workday.add_argument("--report-date", type=date.fromisoformat)
     mac_workday.set_defaults(func=cmd_mac_workday)
 
+    gui_inspect = sub.add_parser("dingtalk-gui-inspect", help="inspect non-content DingTalk window/editor Accessibility metadata")
+    gui_inspect.add_argument("-c", "--config", default="config.yaml")
+    gui_inspect.set_defaults(func=cmd_dingtalk_gui_inspect)
+
     dingtalk_test = sub.add_parser("dingtalk-test", help="submit an existing report file through configured DingTalk sender")
     dingtalk_test.add_argument("-c", "--config", default="config.yaml")
     dingtalk_test.add_argument("--file", default="", help="report markdown file; defaults to today's final, then draft")
     dingtalk_test.add_argument("--real", action="store_true", help="override dingtalk.dry_run and really submit")
-    dingtalk_test.add_argument("--approved", action="store_true", help="confirm this exact report is approved; required by macos_gui")
+    dingtalk_test.add_argument("--approved", action="store_true", help="confirm this exact report is approved; required for every real backend")
     dingtalk_test.set_defaults(func=cmd_dingtalk_test)
 
     self_test = sub.add_parser("self-test", help="run a full local dry-run loop with simulated approval")

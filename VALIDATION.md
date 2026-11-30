@@ -4,12 +4,13 @@
 
 环境：Apple Silicon、macOS 27.2.1、Python 3.14.7、SQLCipher 4.20.0。
 
-- 70 项 unittest 通过，使用人工生成的消息、联系人、密钥和数据库。
+- 77 项 unittest 通过，使用人工生成的消息、联系人、密钥和数据库。
 - SQLCipher 加密 `message/session/contact` 数据库读取、中文 TEXT、BLOB、参数绑定、错误密钥和只读拒写通过。
 - 已提交 WAL 消息可被只读连接读取；读取前后主数据库 SHA-256 未变化。只读 WAL 仍可能由 SQLite 协调或更新 `-shm`，不承诺辅助文件完全不变。
 - Agent 已读候选、选择性上下文、跨天任务关联、私人会话审阅隔离、部分覆盖和人工确认闸门通过人工样本测试。
+- 新增回归覆盖：旧审批码不能确认新草稿、排除会话在 AI 调用前阻断、失败会话不计覆盖、历史事项不重复进入当日正文、数据库限量查询、所有真实后端审批检查及跨进程 GUI 互斥。
 - LaunchAgent plist 生成和 launchctl 调用使用模拟测试；未在用户系统注册或卸载真实任务。
-- 两段 AppleScript 均通过 `osacompile` 语法检查；GUI 操作行为使用 mock 测试。
+- 四段 AppleScript 均通过 `osacompile` 语法检查；GUI 操作行为使用 mock 测试，未执行真实点击。
 - 微信扫码确认改为跨平台 `webbrowser.open`，未发起真实扫码。
 
 ## 尚未执行

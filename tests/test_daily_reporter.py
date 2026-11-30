@@ -6,6 +6,7 @@ import hashlib
 import sqlite3
 import os
 import json
+import re
 from datetime import date, datetime, timedelta
 from contextlib import closing
 from pathlib import Path
@@ -21,7 +22,7 @@ from daily_reporter.cli import _update_weixin_review_config
 from daily_reporter.config import AppConfig, CalendarConfig, DingTalkConfig, ReviewConfig, load_config, load_env_file, write_default_files
 from daily_reporter.pipeline import PipelineTracker, load_pipeline_status, pipeline_plan
 from daily_reporter.openclaw_weixin import OpenClawWeixinClient
-from daily_reporter.review import Reviewer
+from daily_reporter.review import Reviewer, approval_text_for_current_request
 from daily_reporter.recipes import recipe_text
 from daily_reporter.service import next_run_time, should_run_now
 from daily_reporter.selftest import run_self_test
@@ -333,7 +334,7 @@ sessions:
 
             def approve():
                 time.sleep(0.1)
-                reply.write_text("确认", encoding="utf-8")
+                reply.write_text(approval_text_for_current_request(config.review_request_file), encoding="utf-8")
 
             thread = threading.Thread(target=approve)
             thread.start()
@@ -355,7 +356,7 @@ sessions:
 
             def approve():
                 time.sleep(0.12)
-                reply.write_text("确认", encoding="utf-8")
+                reply.write_text(approval_text_for_current_request(config.review_request_file), encoding="utf-8")
 
             thread = threading.Thread(target=approve)
             thread.start()
@@ -382,12 +383,16 @@ sessions:
         class FakeClient:
             def __init__(self, **kwargs):
                 self.sent: list[str] = []
+                self.request_id = ""
 
             def send_text(self, text):
                 self.sent.append(text)
+                match = re.search(r"确认 (DR-[0-9a-f]{12})", text)
+                if match:
+                    self.request_id = match.group(1)
 
             def poll_reply(self):
-                return type("Reply", (), {"text": "确认"})()
+                return type("Reply", (), {"text": f"确认 {self.request_id}"})()
 
         with tempfile.TemporaryDirectory() as tmp:
             config = ReviewConfig(
@@ -452,7 +457,7 @@ ai:
 
         config = DingTalkConfig(send_command=["dingding", "--text", "{report}"], dry_run=False)
         with patch("daily_reporter.dingtalk.run_command", return_value=Result()) as run:
-            DingTalkSender(config).send("report text", Path("report.md"))
+            DingTalkSender(config).send("report text", Path("report.md"), approved=True)
             command, context = run.call_args.args
             self.assertEqual(command, ["dingding", "--text", "{report}"])
             self.assertEqual(context["report"], "report text")
@@ -482,7 +487,7 @@ ai:
                 }
             }
             with patch("daily_reporter.dingtalk.run_command", side_effect=[Result(json.dumps(template)), Result("{}")]) as run:
-                DingTalkSender(config).send("report text", Path(tmp) / "report.md")
+                DingTalkSender(config).send("report text", Path(tmp) / "report.md", approved=True)
             submit_command = run.call_args_list[-1].args[0]
             contents_path = Path(submit_command[submit_command.index("--contents-file") + 1])
             contents = json.loads(contents_path.read_text(encoding="utf-8"))

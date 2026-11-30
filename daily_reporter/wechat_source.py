@@ -6,7 +6,7 @@ import re
 import sqlite3
 import sys
 from contextlib import closing
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -344,17 +344,44 @@ def read_session_messages(
 ) -> list[ChatMessage]:
     """Read a bounded context only after the candidate has been selected."""
 
-    selected = replace(
-        config,
-        include_sessions=[session_id],
-        exclude_sessions=[],
-        include_session_keywords=[],
-        exclude_session_keywords=[],
-        include_groups=True,
-        include_private=True,
-    )
-    messages = read_messages(selected, end, since=since)
-    return messages[-limit:] if limit > 0 else messages
+    if limit <= 0:
+        raise ValueError("session message limit must be greater than 0")
+    prepare_decrypted_databases(config)
+    db_storage = locate_db_storage(config.decrypted_db_dir)
+    titles = _load_session_titles(db_storage, config)
+    table = _safe_table_name(session_id)
+    messages: list[ChatMessage] = []
+    start_ts = int(since.timestamp())
+    end_ts = int(end.timestamp())
+    for db_path in sorted((db_storage / "message").glob("message_*.db")):
+        with closing(_open_readonly(db_path, config, db_storage)) as conn:
+            if not _table_exists(conn, table):
+                continue
+            rows = conn.execute(
+                f"""
+                SELECT create_time, real_sender_id, source, message_content, compress_content
+                FROM {table}
+                WHERE create_time BETWEEN ? AND ?
+                ORDER BY create_time DESC LIMIT ?
+                """,
+                (start_ts, end_ts, limit),
+            ).fetchall()
+            for create_time, real_sender_id, source, message_content, compress_content in rows:
+                content = _clean_content(message_content) or _clean_content(compress_content)
+                if not content:
+                    continue
+                messages.append(
+                    ChatMessage(
+                        session_id=session_id,
+                        session_name=titles.get(session_id, session_id),
+                        is_group=session_id.endswith("@chatroom"),
+                        sender=_clean_sender(source, real_sender_id),
+                        create_time=datetime.fromtimestamp(int(create_time), tz=end.tzinfo),
+                        content=content,
+                    )
+                )
+    messages.sort(key=lambda item: item.create_time)
+    return messages[-limit:]
 
 
 def active_sessions_from_messages(messages: list[ChatMessage]) -> list[ChatSession]:

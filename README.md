@@ -20,7 +20,7 @@
 2. **按需读取上下文**：摘要明确时读取该会话的跨天上下文；摘要无法判断主题时只读最近几条。明确进展进入工作台账，归属不清但有工作线索的事项只进入审阅区。
 3. **关联跨天任务**：将新进展与已有工作台账按会话和任务相似度关联，保留首次和最新来源时间。私人/朋友/家人分类中的内容默认不直接写入工作台账。
 4. **17:30 草稿与进度一起送达**：审阅消息同时包含可提交草稿、已扫描/未扫描会话和警告。五分钟内没扫完时会明确最后覆盖位置，草稿只基于已覆盖内容生成。
-5. **本人确认后才提交**：只有回复确认后才保存最终稿并调用钉钉提交器。反馈修改只重写正文，不重新扫描私人会话，也不会把审阅区的进度和待确认事项提交到钉钉。
+5. **本人确认后才提交**：每版草稿都有独立审批码和 SHA-256，只有回复 `确认 DR-xxxxxxxxxxxx` 才会保存最终稿并调用提交器。旧审批码和单独“确认”无效；反馈修改只重写正文，不重新扫描私人会话。
 
 ```yaml
 agent:
@@ -45,14 +45,20 @@ macOS 可使用 Accessibility 驱动，默认仍建议先保持 `dry_run=true` �
 ```yaml
 dingtalk:
   mode: "macos_gui"
-  dry_run: false
+  dry_run: true  # 完成目标标识配置和人工验收后再改为 false
   gui_app_name: "DingTalk"
   # 可填日志表单链接；为空时，先手动打开目标表单并聚焦正文编辑区。
   gui_report_url: ""
+  gui_window_title_contains: "实际窗口标题片段"
+  gui_organization_name: "实际组织名"
+  gui_template_name: "实际日志模板名"
+  gui_editor_identifier: "通过 dingtalk-gui-inspect 查看的编辑器标识"
   gui_submit_button_names: ["提交", "提交日志", "提交日报"]
 ```
 
-给运行终端或 Agent 宿主开启“辅助功能”权限。GUI 驱动只支持单个正文编辑区：不会覆盖已有草稿，填入后逐字读回校验，再查找提交按钮。操作日志在 `runtime/dingtalk/gui-operations.json`；同一日期、目标和正文哈希不会自动重复操作。**点击按钮不等于服务器确认送达**，日志状态因此是 `submit_clicked_unverified`。真实钉钉模板和 Electron Accessibility 布局因版本而异，首次必须先用测试日报人工验收。
+给运行终端或 Agent 宿主开启“辅助功能”权限。先打开目标表单并聚焦正文，运行 `daily-reporter dingtalk-gui-inspect` 查看窗口标题和编辑器标识；该命令不读取或修改正文。真实提交必须同时验证窗口、组织、模板和编辑器，缺少配置会拒绝执行。
+
+GUI 驱动只支持单个正文编辑区：已有值无法读取或已有其他草稿时不会 Select All/Delete，填入后逐字读回校验，再查找提交按钮。操作日志在 `runtime/dingtalk/gui-operations.json`，并有跨进程文件锁；同一日期、组织、模板和正文哈希不会自动重复操作。**点击按钮不等于服务器确认送达**，日志状态因此是 `submit_clicked_unverified`。真实钉钉模板和 Electron Accessibility 布局因版本而异，首次必须先用测试日报人工验收。
 
 使用其他 computer-use Agent 时保留 `mode=command`，把 `{report_file}` 交给你的 GUI Agent 命令，并按 `docs/COMPUTER_USE.md` 设置相同的人工确认、逐字核验和防重复规则。也可以继续使用下文的钉钉官方 `dws` CLI。
 
@@ -262,7 +268,7 @@ runtime/review_request.md
 runtime/review_reply.txt
 ```
 
-写入 `确认` / `可以` / `approve` / `ok` 会进入钉钉发送；写入其他内容会让 AI 按反馈重写一版。
+每版审阅消息会显示独立审批码（例如 `DR-0123456789ab`）和草稿 SHA-256。写入 `确认 DR-0123456789ab` 才会进入提交；单独 `确认`、旧版审批码或不匹配审批码都会被忽略，不会作为修改意见。写入其他内容会让 AI 按反馈重写一版并生成新的审批码。
 
 也可以直接用命令确认或反馈：
 
@@ -319,7 +325,7 @@ review:
   poll_command: ["你的-openclaw-cli", "poll-latest-reply"]
 ```
 
-命令模式下，`poll_command` 的标准输出返回 `确认` 表示通过，返回其他文字表示修改意见。
+命令模式下，`poll_command` 的标准输出必须返回当前审阅消息中的 `确认 DR-xxxxxxxxxxxx` 才表示通过，返回其他文字表示修改意见。`daily-reporter approve` 会自动读取当前审批码并写入正确格式。
 
 `timeout_action` 决定你没及时看微信时怎么处理：
 
@@ -391,6 +397,7 @@ dingtalk:
 
 - `{report}`: 日报正文
 - `{report_file}`: 最终稿文件路径
+- `{report_sha256}`: 最终稿正文 SHA-256，用于绑定外部 computer-use 操作 ID
 - `{date}`: 当前日期
 
 ## 运行

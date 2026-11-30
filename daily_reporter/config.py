@@ -100,6 +100,10 @@ class DingTalkConfig:
     dws_contents_dir: str = "runtime/dingtalk"
     gui_app_name: str = "DingTalk"
     gui_report_url: str = ""
+    gui_window_title_contains: str = ""
+    gui_organization_name: str = ""
+    gui_template_name: str = ""
+    gui_editor_identifier: str = ""
     gui_submit_button_names: list[str] = field(default_factory=lambda: ["提交", "提交日志", "提交日报"])
     gui_operation_file: str = "runtime/dingtalk/gui-operations.json"
     timeout_seconds: int = 120
@@ -291,8 +295,16 @@ def validate_config(config: AppConfig) -> None:
         errors.append("dingtalk.send_command is required when dingtalk.mode=command and dingtalk.dry_run=false")
     if not config.dingtalk.dry_run and config.dingtalk.mode == "dws_report" and not config.dingtalk.dws_template_name:
         errors.append("dingtalk.dws_template_name is required when dingtalk.mode=dws_report and dingtalk.dry_run=false")
-    if not config.dingtalk.dry_run and config.dingtalk.mode == "macos_gui" and not config.dingtalk.gui_app_name:
-        errors.append("dingtalk.gui_app_name is required when dingtalk.mode=macos_gui and dingtalk.dry_run=false")
+    if not config.dingtalk.dry_run and config.dingtalk.mode == "macos_gui":
+        for field_name in (
+            "gui_app_name",
+            "gui_window_title_contains",
+            "gui_organization_name",
+            "gui_template_name",
+            "gui_editor_identifier",
+        ):
+            if not getattr(config.dingtalk, field_name).strip():
+                errors.append(f"dingtalk.{field_name} is required for real macos_gui submission")
     if config.dingtalk.timeout_seconds <= 0:
         errors.append("dingtalk.timeout_seconds must be greater than 0")
     if config.classification.min_confidence < 0 or config.classification.min_confidence > 1:
@@ -457,6 +469,10 @@ dingtalk:
   gui_app_name: "DingTalk"
   # 可选：钉钉日志表单的链接；为空时要求已打开目标表单并聚焦正文编辑区。
   gui_report_url: ""
+  gui_window_title_contains: ""
+  gui_organization_name: ""
+  gui_template_name: ""
+  gui_editor_identifier: ""
   gui_submit_button_names: ["提交", "提交日志", "提交日报"]
   gui_operation_file: "runtime/dingtalk/gui-operations.json"
   timeout_seconds: 120

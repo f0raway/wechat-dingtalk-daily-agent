@@ -16,7 +16,7 @@
 
 ## command 配置示例
 
-`send_command` 支持 `{report}`、`{report_file}` 和 `{date}`。推荐使用文件，避免长正文和 shell 转义问题：
+`send_command` 支持 `{report}`、`{report_file}`、`{report_sha256}` 和 `{date}`。推荐使用文件，避免长正文和 shell 转义问题；操作 ID 同时绑定日期和正文哈希：
 
 ```yaml
 dingtalk:
@@ -30,7 +30,7 @@ dingtalk:
     - "--report-file"
     - "{report_file}"
     - "--operation-id"
-    - "daily-report-{date}"
+    - "daily-report-{date}-{report_sha256}"
 ```
 
 数组形式不会经过 shell。命令返回非零时，本项目将本轮标记为失败；外部命令自身也必须实现操作 ID 去重，因为不同 GUI Agent 的操作日志格式不共享。

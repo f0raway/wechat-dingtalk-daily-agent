@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
+import re
 import time
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -16,24 +20,82 @@ class ReviewDecision:
     feedback: str = ""
 
 
-def _is_approved(text: str, approve_words: list[str]) -> bool:
+def _approval_parts(text: str, approve_words: list[str]) -> tuple[str, str] | None:
     normalized = text.strip().casefold()
-    return bool(normalized) and any(word.strip().casefold() == normalized for word in approve_words)
+    for word in sorted((item.strip().casefold() for item in approve_words), key=len, reverse=True):
+        if not word:
+            continue
+        if normalized == word:
+            return word, ""
+        match = re.match(rf"^{re.escape(word)}\s*[:#]?\s+(dr-[0-9a-f]{{12}})$", normalized)
+        if match:
+            return word, match.group(1)
+        match = re.match(rf"^{re.escape(word)}\s*[:#]\s*(dr-[0-9a-f]{{12}})$", normalized)
+        if match:
+            return word, match.group(1)
+    return None
+
+
+def _is_approved(text: str, approve_words: list[str], request_id: str, *, require_request_id: bool = True) -> bool:
+    parts = _approval_parts(text, approve_words)
+    if parts is None:
+        return False
+    _, supplied_id = parts
+    if require_request_id:
+        return supplied_id == request_id.casefold()
+    return not supplied_id or supplied_id == request_id.casefold()
+
+
+def _request_metadata_path(request_file: str) -> Path:
+    return Path(str(request_file) + ".json")
+
+
+def approval_text_for_current_request(request_file: str, word: str = "确认") -> str:
+    metadata_path = _request_metadata_path(request_file)
+    if not metadata_path.exists():
+        raise RuntimeError("No active review request; generate a draft before approving")
+    data = json.loads(metadata_path.read_text(encoding="utf-8"))
+    request_id = str(data.get("request_id", ""))
+    if not re.fullmatch(r"DR-[0-9a-f]{12}", request_id):
+        raise RuntimeError("Active review request has an invalid approval ID")
+    return f"{word} {request_id}"
 
 
 class Reviewer:
     def __init__(self, config: ReviewConfig):
         self.config = config
 
-    def request_review(self, draft: str, display_text: str = "") -> ReviewDecision:
+    def request_review(self, draft: str, display_text: str = "", *, require_approval_id: bool = True) -> ReviewDecision:
+        request_id = "DR-" + uuid.uuid4().hex[:12]
+        draft_sha256 = hashlib.sha256(draft.encode("utf-8")).hexdigest()
+        metadata_path = _request_metadata_path(self.config.review_request_file)
+        write_text(
+            metadata_path,
+            json.dumps(
+                {"request_id": request_id, "draft_sha256": draft_sha256, "created_at": time.time()},
+                ensure_ascii=False,
+                indent=2,
+            ) + "\n",
+        )
         review_text = display_text or draft
+        if require_approval_id:
+            review_text += (
+                f"\n\n---\n审批码：`{request_id}`\n草稿 SHA-256：`{draft_sha256}`\n"
+                f"确认这一版请回复：`确认 {request_id}`。旧审批码和单独“确认”均无效。"
+            )
         request_path = write_text(self.config.review_request_file, review_text)
         reply_path = Path(self.config.review_reply_file)
         if reply_path.exists():
             reply_path.unlink()
 
         started_at = time.time()
-        context = {"draft": draft, "draft_file": request_path, "reply_file": reply_path}
+        context = {
+            "draft": draft,
+            "draft_file": request_path,
+            "reply_file": reply_path,
+            "request_id": request_id,
+            "draft_sha256": draft_sha256,
+        }
         weixin = self._weixin_client()
         if weixin:
             weixin.send_text(review_text)
@@ -44,15 +106,29 @@ class Reviewer:
 
         deadline = started_at + self.config.timeout_minutes * 60
         reminder_count = 0
+        invalid_approval_notified = False
         next_reminder = _next_reminder_time(started_at, self.config.reminder_interval_minutes)
         while True:
             feedback = self._read_feedback(reply_path, context, weixin)
             if feedback:
-                return ReviewDecision(_is_approved(feedback, self.config.approve_words), feedback)
+                approved = _is_approved(
+                    feedback,
+                    self.config.approve_words,
+                    request_id,
+                    require_request_id=require_approval_id,
+                )
+                approval_parts = _approval_parts(feedback, self.config.approve_words)
+                if approved or not (require_approval_id and approval_parts is not None):
+                    return ReviewDecision(approved, feedback)
+                if not invalid_approval_notified:
+                    logging.warning("ignored approval with missing or stale request ID")
+                    if weixin:
+                        weixin.send_text(f"审批码缺失或已过期。确认当前版本请回复：确认 {request_id}")
+                    invalid_approval_notified = True
             now = time.time()
             if self._should_remind(now, next_reminder, reminder_count):
                 reminder_count += 1
-                self._send_reminder(draft, request_path, reply_path, reminder_count, started_at, weixin)
+                self._send_reminder(draft, request_path, reply_path, reminder_count, started_at, weixin, request_id)
                 next_reminder = _next_reminder_time(now, self.config.reminder_interval_minutes)
             if now >= deadline:
                 if self.config.timeout_action == "keep_waiting":
@@ -94,8 +170,9 @@ class Reviewer:
         reminder_count: int,
         started_at: float,
         weixin: OpenClawWeixinClient | None,
+        request_id: str,
     ) -> None:
-        reminder_text = "日报初稿仍在等待确认，请回复确认或修改意见。"
+        reminder_text = f"日报初稿仍在等待确认。确认当前版本请回复：确认 {request_id}；也可以直接提出修改意见。"
         if weixin:
             weixin.send_text(reminder_text)
             return

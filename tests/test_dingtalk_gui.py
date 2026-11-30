@@ -1,4 +1,6 @@
+import fcntl
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -15,6 +17,10 @@ class DingTalkGUITests(unittest.TestCase):
             mode="macos_gui",
             dry_run=dry_run,
             gui_operation_file=str(Path(tmp) / "gui-operations.json"),
+            gui_window_title_contains="测试窗口",
+            gui_organization_name="测试组织",
+            gui_template_name="测试日报",
+            gui_editor_identifier="report-editor",
         )
 
     def test_requires_explicit_approval_before_any_gui_action(self):
@@ -32,6 +38,7 @@ class DingTalkGUITests(unittest.TestCase):
                 patch("daily_reporter.dingtalk_gui.sys.platform", "darwin"),
                 patch.object(gui, "_preflight"),
                 patch.object(gui, "_open_report_form"),
+                patch.object(gui, "_verify_form_identity"),
                 patch.object(gui, "_fill_and_verify") as fill,
                 patch.object(gui, "_click_submit", return_value="提交") as click,
             ):
@@ -49,6 +56,7 @@ class DingTalkGUITests(unittest.TestCase):
                 patch("daily_reporter.dingtalk_gui.sys.platform", "darwin"),
                 patch.object(gui, "_preflight"),
                 patch.object(gui, "_open_report_form"),
+                patch.object(gui, "_verify_form_identity"),
                 patch.object(gui, "_fill_and_verify") as fill,
                 patch.object(gui, "_click_submit", return_value=""),
             ):
@@ -57,6 +65,32 @@ class DingTalkGUITests(unittest.TestCase):
                 with self.assertRaisesRegex(DingTalkGUIError, "awaiting_manual_submit"):
                     gui.submit("日报", Path(tmp) / "final.md", approved=True)
             self.assertEqual(fill.call_count, 1)
+
+    def test_concurrent_submission_is_rejected_before_gui_action(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            gui = MacOSDingTalkGUI(self._config(tmp))
+            lock_path = Path(tmp, "gui-operations.lock")
+            fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            try:
+                with (
+                    patch("daily_reporter.dingtalk_gui.sys.platform", "darwin"),
+                    patch.object(gui, "_preflight") as preflight,
+                ):
+                    with self.assertRaisesRegex(DingTalkGUIError, "already in progress"):
+                        gui.submit("日报", Path(tmp) / "final.md", approved=True)
+                preflight.assert_not_called()
+            finally:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+                os.close(fd)
+
+    def test_real_command_backend_also_requires_approval(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = DingTalkConfig(mode="command", dry_run=False, send_command=["noop"])
+            with patch("daily_reporter.dingtalk.run_command") as run:
+                with self.assertRaisesRegex(RuntimeError, "explicit approval"):
+                    DingTalkSender(config).send("日报", Path(tmp) / "final.md")
+            run.assert_not_called()
 
     def test_sender_dry_run_does_not_touch_gui(self):
         with tempfile.TemporaryDirectory() as tmp:

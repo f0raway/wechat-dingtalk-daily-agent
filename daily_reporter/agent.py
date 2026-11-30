@@ -150,6 +150,16 @@ def _related_task(task: WorkTask, summary: str, session_name: str, ledger: list[
     return best[1] if best else None
 
 
+def _source_on_report_date(source_time: str, current: datetime) -> bool:
+    try:
+        source = datetime.fromisoformat(source_time)
+    except ValueError:
+        return False
+    if source.tzinfo is None:
+        source = source.replace(tzinfo=current.tzinfo)
+    return source.astimezone(current.tzinfo).date() == current.date()
+
+
 def _new_task(candidate: ChatCandidate, message: ChatMessage) -> WorkTask:
     summary = message.content.strip()[:240]
     source_time = message.create_time.isoformat()
@@ -199,7 +209,7 @@ class AgentScanner:
                 score += 8
             if label.category in self.config.classification.exclude_categories:
                 score -= 12
-        return score, -candidate.last_message_time.timestamp()
+        return score, candidate.last_message_time.timestamp()
 
     def scan(self, now: datetime | None = None, deadline: datetime | None = None) -> AgentScanResult:
         timezone = ZoneInfo(self.config.schedule.timezone)
@@ -216,7 +226,7 @@ class AgentScanner:
             current,
             since=current - timedelta(hours=self.config.agent.candidate_lookback_hours),
         )
-        candidates.sort(key=self._candidate_score)
+        candidates.sort(key=self._candidate_score, reverse=True)
         selected = candidates[: self.config.agent.max_candidates]
         progress = ScanProgress(
             status="scanning",
@@ -252,10 +262,14 @@ class AgentScanner:
             except Exception as exc:
                 logging.exception("agent candidate scan failed: %s", candidate.session_id)
                 progress.warnings.append(f"{candidate.session_name}: {type(exc).__name__}")
-                tasks, uncertain = [], []
+                progress.current_session = ""
+                _save_json(self.progress_path, asdict(progress))
+                continue
             for task in tasks:
-                confirmed.append(_merge_task(task, ledger))
-            ambiguous.extend(uncertain)
+                merged = _merge_task(task, ledger)
+                if _source_on_report_date(merged.source_time, current):
+                    confirmed.append(merged)
+            ambiguous.extend(item for item in uncertain if _source_on_report_date(item.source_time, current))
             progress.scanned += 1
             progress.last_scanned_session = candidate.session_name
             progress.covered_sessions.append(candidate.session_name)
@@ -284,6 +298,12 @@ class AgentScanner:
             note += " 本轮候选已在时间预算内覆盖。"
         return note
 
+    def _privacy_excluded(self, candidate: ChatCandidate) -> bool:
+        familiar = candidate.session_id in self.config.agent.familiar_sessions or candidate.session_name in self.config.agent.familiar_sessions
+        label = self.labels.get(candidate.session_id)
+        excluded = set(self.config.classification.exclude_categories) | {"private_group", "friend", "family"}
+        return not familiar and label is not None and label.category in excluded
+
     def _analyze(
         self,
         candidate: ChatCandidate,
@@ -292,7 +312,11 @@ class AgentScanner:
         progress: ScanProgress,
         remaining_seconds: float,
     ) -> tuple[list[WorkTask], list[AmbiguousWork]]:
-        if self.config.agent.use_ai_analysis and remaining_seconds > self.config.ai.timeout_seconds + 0.5:
+        if (
+            not self._privacy_excluded(candidate)
+            and self.config.agent.use_ai_analysis
+            and remaining_seconds > self.config.ai.timeout_seconds + 0.5
+        ):
             try:
                 tasks, ambiguous = self._analyze_with_ai(candidate, messages, ledger)
                 return self._privacy_guard(candidate, tasks, ambiguous)
@@ -311,8 +335,7 @@ class AgentScanner:
         ambiguous: list[AmbiguousWork],
     ) -> tuple[list[WorkTask], list[AmbiguousWork]]:
         label = self.labels.get(candidate.session_id)
-        familiar = candidate.session_id in self.config.agent.familiar_sessions or candidate.session_name in self.config.agent.familiar_sessions
-        if familiar or label is None or label.category not in self.config.classification.exclude_categories:
+        if not self._privacy_excluded(candidate):
             return tasks, ambiguous
         converted = [
             AmbiguousWork(
